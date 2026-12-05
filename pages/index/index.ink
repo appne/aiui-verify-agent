@@ -5,31 +5,28 @@
 </script>
 
 <script setup>
-// vrf-b40 (2026-12-06): wx canvas, round 3. vrf-b39 proved
-// getImageData / putImageData / createImageData / fillText
-// / save / restore / setTransform / measureText / stroke
-// all exist as functions — but runAll DIED at the L3 step
-// while reading the ctx.canvas object (L0-L2 shown, L3+
-// and all drawing missing). Host-object property reads
-// can throw here, so b40 reads canvas only through a safe
-// getter and isolates every step in its own try/catch.
-//   L3 ctx.canvas: typeof + safe width/height +
-//     createImage / toDataURL types
-//   L4 image decode: canvas.createImage() with a data-URL
-//     PNG, drawn at (70,5) 40x40 -> visible block = tiles
-//     could be decoded this way
-//   L5 pixel bench: createImageData(448,286), the g+=40
-//     loop (rain pattern), putImageData timing
-//   L6 drawImage with a canvas source (cv2 -> cv at x=130)
-//   L7 verdict line
+// vrf-b41 (2026-12-06): wx canvas, final round for the
+// in-page radar question. Confirmed so far: the wx ctx is
+// a full drawing surface (fillText/transforms/gradients),
+// get/put/createImageData work, a 448x286 pixel loop takes
+// 88 ms, putImageData 1 ms. BUT ctx.canvas's getter THROWS
+// on read, so canvas.createImage and canvas-source
+// drawImage are unreachable through it. Remaining tile
+// decode candidates tested here:
+//   L0 image-related members ON THE CTX itself
+//     (createImage / getContext / toDataURL / loadImage)
+//   L1 drawImage with the other CTX object as source
+//   L2 drawImage with the element id string 'cv2'
+//   L3-L4 wx.request: JMA targetTimes JSON, then a real
+//     nowcast tile PNG as arraybuffer (byte count + PNG
+//     signature) — the fetch leg of a manual PNG decoder
+//   L7 verdict
 // Tap = run again. BACK is not consumed (exits).
 function typ(f) { try { return f(); } catch (e) { return 'err'; } }
-function G(o, k) { try { return o[k]; } catch (e) { return 'err'; } }
-const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 export default {
   data: {
-    build: 'vrf-b40',
-    head: 'wxCanvas第3弾',
+    build: 'vrf-b41',
+    head: 'wxCanvas最終確認',
     footLine: '',
     L0: '', L1: '', L2: '', L3: '', L4: '', L5: '', L6: '', L7: '',
     L0c: 'ln', L1c: 'ln', L2c: 'ln', L3c: 'ln',
@@ -39,7 +36,7 @@ export default {
   onLoad() { this.runAll(); },
   setLine(k, v) {
     this._lines[k] = v;
-    const patch = { footLine: this.data.build + ' wx canvas round 3' };
+    const patch = { footLine: this.data.build + ' wx canvas final' };
     for (let i = 0; i < 8; i++) {
       patch['L' + i] = this._lines['L' + i] || '';
       patch['L' + i + 'c'] = patch['L' + i] ? 'ln' : 'ln gone';
@@ -53,78 +50,84 @@ export default {
     try { w2 = wx.createCanvasContext('cv2'); } catch (e) { }
     if (!w) { this.setLine('L0', 'wxCtx: 取得失敗'); return; }
     const T = (o, k) => typ(() => typeof o[k]);
-    this.setLine('L0', 'gID:' + T(w, 'getImageData') + ' pID:' + T(w, 'putImageData')
-      + ' cID:' + T(w, 'createImageData') + ' fT:' + T(w, 'fillText'));
-    this.setLine('L1', 'save:' + T(w, 'save') + ' restore:' + T(w, 'restore')
-      + ' setT:' + T(w, 'setTransform') + ' mT:' + T(w, 'measureText'));
-    this.setLine('L2', 'stroke:' + T(w, 'stroke') + ' sRect:' + T(w, 'strokeRect')
-      + ' font:' + T(w, 'font') + ' gA:' + T(w, 'globalAlpha'));
-    // L3: canvas object, safe reads only
-    let cvs = null;
-    try {
-      cvs = G(w, 'canvas');
-      const cw = cvs ? G(cvs, 'width') : '-';
-      const ch = cvs ? G(cvs, 'height') : '-';
-      this.setLine('L3', 'cvs:' + typ(() => typeof w.canvas) + ' w' + cw + ' h' + ch
-        + ' cImg:' + (cvs ? T(cvs, 'createImage') : '-')
-        + ' tDU:' + (cvs ? T(cvs, 'toDataURL') : '-'));
-    } catch (e) { this.setLine('L3', 'cvs読取: throw'); }
-    // base block
+    this.setLine('L0', 'ctx: cImg:' + T(w, 'createImage') + ' gCtx:' + T(w, 'getContext')
+      + ' tDU:' + T(w, 'toDataURL') + ' lImg:' + T(w, 'loadImage'));
     try { w.fillStyle = '#40FF5E'; w.fillRect(0, 0, 60, 50); } catch (e) { }
-    // L4: image decode via canvas.createImage (async)
-    const imgHead = 'cImg:' + (cvs ? T(cvs, 'createImage') : '-');
-    this.setLine('L4', imgHead + ' load:…');
-    if (cvs && typ(() => typeof cvs.createImage) === 'function') {
-      try {
-        const im = cvs.createImage();
-        let settled = false;
-        const fin = (txt) => {
-          if (settled) return;
-          settled = true;
-          this.setLine('L4', imgHead + ' ' + txt);
-        };
-        im.onload = () => {
-          try { w.drawImage(im, 70, 5, 40, 40); fin('load:OK draw:ok'); }
-          catch (e) { fin('load:OK draw:throw'); }
-        };
-        im.onerror = () => fin('load:NG');
-        setTimeout(() => fin('load:timeout'), 4000);
-        im.src = PNG_1PX;
-      } catch (e) { this.setLine('L4', imgHead + ' throw'); }
-    } else {
-      this.setLine('L4', imgHead + ' 経路なし');
+    if (w2) {
+      try { w2.fillStyle = '#007800'; w2.fillRect(0, 0, 60, 60); } catch (e) { }
     }
-    // L5: pixel bench on ImageData (rain pattern)
+    // L1: drawImage(ctx object)
     try {
-      const id = w.createImageData(448, 286);
-      const arr = id.data;
-      for (let i = 0; i < arr.length; i += 4) { arr[i + 1] = 20; arr[i + 3] = 255; }
-      const t0 = Date.now();
-      for (let i = 0; i < arr.length; i += 4) {
-        const v = arr[i + 1] + 40;
-        arr[i + 1] = v > 255 ? 255 : v;
-      }
-      const msLoop = Date.now() - t0;
-      let msPut = -1;
-      if (typeof w.putImageData === 'function') {
-        const t1 = Date.now();
-        w.putImageData(id, 0, 0);
-        msPut = Date.now() - t1;
-      }
-      this.setLine('L5', '画素 448x286 loop:' + msLoop + 'ms put:' + (msPut >= 0 ? msPut + 'ms' : '不可'));
-    } catch (e) { this.setLine('L5', '画素bench: throw'); }
-    // L6: drawImage with a canvas source (cv2 -> cv)
+      w.drawImage(w2, 70, 0, 60, 60);
+      this.setLine('L1', 'drawImage src=ctx: ok');
+    } catch (e) { this.setLine('L1', 'drawImage src=ctx: throw'); }
+    // L2: drawImage('cv2' string)
     try {
-      if (!w2) throw new Error('no w2');
-      w2.fillStyle = '#007800';
-      w2.fillRect(0, 0, 60, 60);
-      let how = '';
-      try { w.drawImage(G(w2, 'canvas'), 130, 0, 60, 60); how = 'sig4'; }
-      catch (e) { w.drawImage(G(w2, 'canvas'), 130, 0); how = 'sig2'; }
-      this.setLine('L6', 'drawImage cvs: ok(' + how + ')');
-    } catch (e) { this.setLine('L6', 'drawImage cvs: throw'); }
-    const okPx = (typeof w.getImageData === 'function') && (typeof w.putImageData === 'function');
-    this.setLine('L7', '判定: 描画面あり 画素合成' + (okPx ? 'まで可' : 'は欠けあり'));
+      w.drawImage('cv2', 140, 0, 50, 50);
+      this.setLine('L2', "drawImage src='cv2': ok");
+    } catch (e) { this.setLine('L2', "drawImage src='cv2': throw"); }
+    this.setLine('L3', 'JMA targetTimes: …');
+    this.setLine('L4', 'tile arraybuffer: …');
+    this.setLine('L7', '判定: 取得中…');
+    // L3-L4: fetch chain (async, 9 s timeouts)
+    const lat = 34.9855, lon = 135.7585, z = 10;
+    const n = Math.pow(2, z);
+    const tx = Math.floor((lon + 180) / 360 * n);
+    const latR = lat * Math.PI / 180;
+    const ty = Math.floor((1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2 * n);
+    let step1Done = false;
+    const fail1 = (why) => {
+      if (step1Done) return;
+      step1Done = true;
+      this.setLine('L3', 'JMA targetTimes: NG ' + why);
+      this.setLine('L7', '判定: fetch経路で要再考');
+    };
+    setTimeout(() => fail1('timeout'), 9000);
+    try {
+      wx.request({
+        url: 'https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json',
+        method: 'GET',
+        timeout: 8000,
+        success: (res) => {
+          try {
+            const arr = res && res.data;
+            const e0 = arr && arr[0];
+            if (!e0 || !e0.basetime || !e0.validtime) { fail1('形式不明'); return; }
+            step1Done = true;
+            this.setLine('L3', 'JMA targetTimes: OK ' + e0.validtime);
+            const url = 'https://www.jma.go.jp/bosai/jmatile/data/nowc/' + e0.basetime
+              + '/none/' + e0.validtime + '/surf/hrpns/' + z + '/' + tx + '/' + ty + '.png';
+            let step2Done = false;
+            const fail2 = (why) => {
+              if (step2Done) return;
+              step2Done = true;
+              this.setLine('L4', 'tile arraybuffer: NG ' + why);
+              this.setLine('L7', '判定: 手動デコード経路なし');
+            };
+            setTimeout(() => fail2('timeout'), 9000);
+            wx.request({
+              url: url,
+              method: 'GET',
+              responseType: 'arraybuffer',
+              timeout: 8000,
+              success: (r2) => {
+                try {
+                  const d = r2 && r2.data;
+                  const u8 = d ? new Uint8Array(d) : null;
+                  if (!u8 || !u8.length) { fail2('空'); return; }
+                  step2Done = true;
+                  const sig = (u8[0] === 137 && u8[1] === 80 && u8[2] === 78 && u8[3] === 71) ? 'PNG' : '非PNG';
+                  this.setLine('L4', 'tile: ' + u8.length + 'B ' + sig + ' z10/' + tx + '/' + ty);
+                  this.setLine('L7', '判定: 手動デコード経路あり');
+                } catch (e) { fail2('throw'); }
+              },
+              fail: () => fail2('fail')
+            });
+          } catch (e) { fail1('throw'); }
+        },
+        fail: () => fail1('fail')
+      });
+    } catch (e) { fail1('throw'); }
   },
   onKeyUp(event) {
     const code = event && event.code;
