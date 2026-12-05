@@ -5,106 +5,197 @@
 </script>
 
 <script setup>
-// vrf-b36 (2026-11-27): connectivity matrix probe. From an
-// AIUI page, try five destinations and show OK/status/ms
-// or NG for each, so the reachability matrix can be read
-// in both glasses network states (Wi-Fi OFF = phone-relayed
-// path, Wi-Fi ON = direct via the home AP). Background:
-// the 2026-11-27 swb-b2 check proved the laptop listener's
-// Tailscale address is reachable only with Wi-Fi OFF.
-//   T1 listener via Tailscale (POST /switchbot/status)
-//   T2 laptop LAN address, same port (listener binds the
-//      tailnet address only today — records refused/timeout)
-//   T3 home router admin page (LAN service sample)
-//   T4 public HTTPS (GitHub raw agents.json)
-//   T5 public HTTP (example.com)
-// Tap = run again. BACK is not consumed (exits).
-const TARGETS = [
-  { key: 'T1', label: 'T1 リスナー(tailnet)', url: 'http://100.124.235.107:18765/switchbot/status', method: 'POST', header: { 'X-Talk-Token': 'gchat-4c1d9a72', 'content-type': 'application/json' }, data: {} },
-  { key: 'T2', label: 'T2 PC-LAN:18765', url: 'http://192.168.0.109:18765/probe', method: 'GET' },
-  { key: 'T3', label: 'T3 ルーター(LAN)', url: 'http://192.168.0.1/', method: 'GET' },
-  { key: 'T4', label: 'T4 公開HTTPS', url: 'https://raw.githubusercontent.com/appne/aiui-agents/main/agents.json', method: 'GET' },
-  { key: 'T5', label: 'T5 公開HTTP', url: 'http://example.com/', method: 'GET' }
-];
+// vrf-b37 (2026-12-06): canvas probe. Can an AIUI page draw
+// with a 2D canvas? (Asked by the user after the "radar
+// without the laptop" discussion: in-page rendering stands
+// or falls on this.) Tests, each in try/catch:
+//   L0 globals: document / Image / OffscreenCanvas /
+//      wx.createCanvasContext / wx.createImage types
+//   L1 document.createElement('canvas') + getContext('2d')
+//   L2 wx.createCanvasContext('cv') shape (template canvas)
+//   L3 fillRect + getImageData read-back (pixel check)
+//   L4 drawImage (canvas->canvas, and Image if present)
+//   L5 toDataURL -> set as the proof <image> src (visible)
+//   L6 per-pixel loop timing (rain compositing pattern):
+//      448x286 and 768x768 via ImageData
+//   L7 verdict
+// Drawing surface for L3-L6: the first standard-API ctx
+// from createElement, else OffscreenCanvas. Tap = run
+// again. BACK is not consumed (exits).
+function typ(f) { try { return f(); } catch (e) { return 'err'; } }
 export default {
   data: {
-    build: 'vrf-b36',
-    head: '接続マトリクス',
+    build: 'vrf-b37',
+    head: 'キャンバス検証',
     footLine: '',
+    imgSrc: '',
+    imgCls: 'proof gone',
     L0: '', L1: '', L2: '', L3: '', L4: '', L5: '', L6: '', L7: '',
     L0c: 'ln', L1c: 'ln', L2c: 'ln', L3c: 'ln',
     L4c: 'ln', L5c: 'ln', L6c: 'ln', L7c: 'ln'
   },
-  _results: {},
-  _idx: 0,
-  _running: false,
-  _conn: '?',
-  onLoad() {
-    try {
-      const c = (typeof navigator !== 'undefined') ? navigator.connection : null;
-      this._conn = c ? String(c.type || c.effectiveType || '?') : 'n/a';
-    } catch (e) { this._conn = 'err'; }
-    this.runAll();
-  },
-  render() {
-    const lines = [];
-    lines.push('conn: ' + this._conn);
-    for (let i = 0; i < TARGETS.length; i++) {
-      const t = TARGETS[i];
-      const r = this._results[t.key];
-      lines.push(t.label + ' ' + (r || (this._running && i === this._idx ? '計測中…' : '—')));
-    }
-    lines.push(this._running ? '計測中… ' + this._idx + '/' + TARGETS.length
-      : '完了 タップ:再計測');
-    const patch = { footLine: this.data.build + ' Wi-Fi状態を変えて再計測' };
-    for (let k = 0; k < 8; k++) {
-      patch['L' + k] = lines[k] || '';
-      patch['L' + k + 'c'] = patch['L' + k] ? 'ln' : 'ln gone';
+  _cv: null,
+  _ctx: null,
+  _lines: {},
+  onLoad() { this.runAll(); },
+  setLine(k, v) {
+    this._lines[k] = v;
+    const patch = { footLine: this.data.build + ' canvas probe' };
+    for (let i = 0; i < 8; i++) {
+      patch['L' + i] = this._lines['L' + i] || '';
+      patch['L' + i + 'c'] = patch['L' + i] ? 'ln' : 'ln gone';
     }
     this.setData(patch);
   },
   runAll() {
-    if (this._running) return;
-    this._results = {};
-    this._idx = 0;
-    this._running = true;
-    this.render();
-    this.next();
-  },
-  next() {
-    if (this._idx >= TARGETS.length) {
-      this._running = false;
-      this.render();
+    this._lines = {};
+    this._cv = null; this._ctx = null;
+    this.setData({ imgSrc: '', imgCls: 'proof gone' });
+    // L0: globals
+    const gDoc = typ(() => typeof document);
+    const gImg = typ(() => typeof Image);
+    const gOff = typ(() => typeof OffscreenCanvas);
+    const gWxC = typ(() => typeof wx.createCanvasContext);
+    const gWxI = typ(() => typeof wx.createImage);
+    this.setLine('L0', 'doc:' + gDoc + ' Img:' + gImg + ' Off:' + gOff);
+    // L1: createElement route
+    let cv = null, ctx = null, how = '';
+    if (gDoc !== 'undefined') {
+      try {
+        cv = document.createElement('canvas');
+        if (cv) {
+          cv.width = 448; cv.height = 286;
+          ctx = cv.getContext && cv.getContext('2d');
+          if (ctx) how = 'createElement';
+        }
+      } catch (e) { }
+    }
+    if (!ctx && gOff !== 'undefined') {
+      try {
+        cv = new OffscreenCanvas(448, 286);
+        ctx = cv.getContext && cv.getContext('2d');
+        if (ctx) how = 'OffscreenCanvas';
+      } catch (e) { }
+    }
+    this._cv = cv; this._ctx = ctx;
+    this.setLine('L1', 'canvas: ' + (cv ? 'obj' : 'none') + ' ctx2d: ' + (ctx ? 'OK(' + how + ')' : 'NG'));
+    // L2: wx mini-program route (template canvas-id 'cv')
+    let wxInfo = 'n/a';
+    if (gWxC === 'function') {
+      try {
+        const w = wx.createCanvasContext('cv');
+        if (w) {
+          wxInfo = 'obj fr:' + (typeof w.fillRect) + ' sfs:' + (typeof w.setFillStyle)
+            + ' draw:' + (typeof w.draw);
+          try { w.setFillStyle('#40FF5E'); w.fillRect(0, 0, 40, 20); w.draw(); } catch (e) { }
+        } else wxInfo = 'null';
+      } catch (e) { wxInfo = 'throw'; }
+    }
+    this.setLine('L2', 'wxCtx: ' + wxInfo + ' wxImg:' + gWxI);
+    if (!ctx) {
+      this.setLine('L3', '標準ctxなし（L3-L6不可）');
+      this.setLine('L7', '判定: canvas標準API不可');
       return;
     }
-    const t = TARGETS[this._idx];
-    const t0 = Date.now();
-    let settled = false;
-    const done = (txt) => {
-      if (settled) return;
-      settled = true;
-      this._results[t.key] = txt;
-      this._idx++;
-      this.render();
-      this.next();
-    };
+    // L3: fill + read-back
     try {
-      wx.request({
-        url: t.url,
-        method: t.method || 'GET',
-        header: t.header || {},
-        data: t.data || {},
-        timeout: 8000,
-        success: (res) => {
-          done('OK ' + ((res && res.statusCode) || '?') + ' ' + (Date.now() - t0) + 'ms');
-        },
-        fail: () => { done('NG ' + (Date.now() - t0) + 'ms'); }
-      });
-    } catch (e) {
-      done('NG throw');
-      return;
+      ctx.fillStyle = 'rgb(0,255,0)';
+      ctx.fillRect(0, 0, 10, 10);
+      const d = ctx.getImageData(5, 5, 1, 1).data;
+      this.setLine('L3', 'fill+readback: [' + d[0] + ',' + d[1] + ',' + d[2] + ',' + d[3] + ']'
+        + (d[1] === 255 ? ' OK' : ' MISMATCH'));
+    } catch (e) { this.setLine('L3', 'fill/readback: throw ' + String(e && e.message || e).slice(0, 18)); }
+    // L4: drawImage (canvas source now; Image source below)
+    let di = '-';
+    try {
+      let src = null;
+      if (gDoc !== 'undefined') { src = document.createElement('canvas'); }
+      if (!src && gOff !== 'undefined') { src = new OffscreenCanvas(20, 20); }
+      if (src) {
+        src.width = 20; src.height = 20;
+        const sctx = src.getContext('2d');
+        sctx.fillStyle = 'rgb(0,180,0)';
+        sctx.fillRect(0, 0, 20, 20);
+        ctx.drawImage(src, 20, 0);
+        const d2 = ctx.getImageData(25, 5, 1, 1).data;
+        di = (d2[1] === 180) ? 'OK' : 'px' + d2[1];
+      } else di = 'no-src';
+    } catch (e) { di = 'throw'; }
+    this._diCvs = di;
+    this.setLine('L4', 'drawImage cvs:' + di + ' img:…');
+    // L5: visible pattern + toDataURL -> proof image
+    try {
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = 'rgb(0,' + (40 + i * 40) + ',0)';
+        ctx.fillRect(0, 20 + i * 8, 200, 8);
+      }
+      ctx.fillStyle = 'rgb(140,255,150)';
+      ctx.font = '30px sans-serif';
+      if (ctx.fillText) ctx.fillText('22:15', 10, 60);
+      const url = cv.toDataURL ? cv.toDataURL('image/png') : '';
+      if (url && url.length > 100) {
+        this.setData({ imgSrc: url, imgCls: 'proof' });
+        this.setLine('L5', 'toDataURL: len ' + url.length + ' 表示set済');
+      } else {
+        this.setLine('L5', 'toDataURL: ' + (cv.toDataURL ? '短い/空' : 'なし'));
+      }
+    } catch (e) { this.setLine('L5', 'toDataURL: throw'); }
+    // L6: per-pixel loop timing (rain pattern: g += 40)
+    try {
+      const bench = (w, h, target) => {
+        target.width = w; target.height = h;
+        const c2 = target.getContext('2d');
+        c2.fillStyle = 'rgb(0,20,0)';
+        c2.fillRect(0, 0, w, h);
+        const id = c2.getImageData(0, 0, w, h);
+        const arr = id.data;
+        const t0 = Date.now();
+        for (let i = 0; i < arr.length; i += 4) {
+          const v = arr[i + 1] + 40;
+          arr[i + 1] = v > 255 ? 255 : v;
+        }
+        c2.putImageData(id, 0, 0);
+        return Date.now() - t0;
+      };
+      const msA = bench(448, 286, cv);
+      let msB = -1;
+      try {
+        let big = null;
+        if (gDoc !== 'undefined') big = document.createElement('canvas');
+        if (!big && gOff !== 'undefined') big = new OffscreenCanvas(768, 768);
+        if (big) msB = bench(768, 768, big);
+      } catch (e) { }
+      this.setLine('L6', '画素ループ 448:' + msA + 'ms 768:' + (msB >= 0 ? msB + 'ms' : '不可'));
+    } catch (e) { this.setLine('L6', '画素ループ: throw'); }
+    this.setLine('L7', '判定: 描画/読戻/画像化 OK');
+    // Image-source drawImage (async): a data URL of the
+    // pattern above, drawn back and read.
+    if (gImg !== 'undefined') {
+      try {
+        const im = new Image();
+        let settled = false;
+        const fin = (txt) => {
+          if (settled) return;
+          settled = true;
+          this.setLine('L4', 'drawImage cvs:' + this._diCvs + ' img:' + txt);
+        };
+        im.onload = () => {
+          try {
+            ctx.drawImage(im, 300, 0);
+            const d3 = ctx.getImageData(305, 25, 1, 1).data;
+            fin('OK(g' + d3[1] + ')');
+          } catch (e) { fin('drawThrow'); }
+        };
+        im.onerror = () => fin('loadNG');
+        setTimeout(() => fin('timeout'), 4000);
+        im.src = this.data.imgSrc || '';
+        if (!im.src) fin('noSrc');
+      } catch (e) {
+        this.setLine('L4', 'drawImage cvs:' + this._diCvs + ' img:throw');
+      }
+    } else {
+      this.setLine('L4', 'drawImage cvs:' + this._diCvs + ' img:n/a');
     }
-    setTimeout(() => { done('NG timeout'); }, 9000);
   },
   onKeyUp(event) {
     const code = event && event.code;
@@ -127,6 +218,8 @@ export default {
     <text class="{{ L5c }}">{{ L5 }}</text>
     <text class="{{ L6c }}">{{ L6 }}</text>
     <text class="{{ L7c }}">{{ L7 }}</text>
+    <canvas id="cv" canvas-id="cv" class="cv"></canvas>
+    <image class="{{ imgCls }}" src="{{ imgSrc }}"></image>
     <text class="foot">{{ footLine }}</text>
   </view>
 </page>
@@ -152,6 +245,17 @@ export default {
   color: #40FF5E;
   font-size: 19px;
   line-height: 20px;
+}
+
+.cv {
+  width: 200px;
+  height: 60px;
+}
+
+.proof {
+  width: 224px;
+  height: 143px;
+  margin-top: 3px;
 }
 
 .foot {
