@@ -5,27 +5,32 @@
 </script>
 
 <script setup>
-// vrf-b42 (2026-12-06): animation fps probe. Question: can an
-// AIUI page run flip-book style animation on the wx canvas?
-//   L0 canvas backing size (clamped getImageData probe)
-//   Phase A (6 s): vector redraw loop - bouncing ball +
-//     box + fillText frame counter, setInterval(16).
-//     Reports achieved fps and avg draw-call time.
-//   Phase B (6 s): putImageData cycling of precomputed
-//     full-canvas ImageData frames (moving bar pattern).
-//     Reports achieved fps.
-//   Phase C: phase A scene keeps running with a live
-//     counter, so two screencaps can cross-check the fps.
+// vrf-b43 (2026-12-06): animation fps probe, fixed. b42
+// measured phase A (vector redraw) at 59.0 fps, but its
+// phase B wedged the page hard: getImageData does NOT
+// clamp to the canvas (it returned the requested
+// 2000x2000), and the synchronous 6-frame generation
+// loop blocked the session so completely that daemon
+// BACK, adb BACK and even physical BACK could not exit
+// (recovered by reboot). Fixes here:
+//   - stage size is FIXED at 436x200 (the canvas element
+//     size); no size inference from getImageData
+//   - phase B frames are generated ONE PER TICK
+//     (setTimeout chunks), never in a blocking loop
+//   Phase A (6 s): vector redraw, setInterval(16)
+//   Phase B (6 s): putImageData cycling of 6 precomputed
+//     436x200 frames (moving bar)
+//   Phase C: live ball + counter continues
 // Tap = run again. BACK is not consumed (exits).
 export default {
   data: {
-    build: 'vrf-b42',
+    build: 'vrf-b43',
     head: 'アニメfps測定',
     footLine: '',
     L0: '', L1: '', L2: '', L3: '',
     L0c: 'ln', L1c: 'ln', L2c: 'ln', L3c: 'ln'
   },
-  _ctx: null, _W: 0, _H: 0,
+  _ctx: null, _W: 436, _H: 200,
   _timer: null, _liveTimer: null,
   _frames: 0, _drawMs: 0, _maxGap: 0, _lastT: 0, _t0: 0,
   _ball: null, _imgFrames: null, _phase: '',
@@ -50,14 +55,7 @@ export default {
     try { w = wx.createCanvasContext('cv'); } catch (e) { }
     if (!w) { this.setLines({ L0: 'wxCtx: 取得失敗' }); return; }
     this._ctx = w;
-    // probe the true backing size with a clamped getImageData
-    let W = 300, H = 150;
-    try {
-      const probe = w.getImageData(0, 0, 2000, 2000);
-      if (probe && probe.width) { W = probe.width; H = probe.height; }
-    } catch (e) { }
-    this._W = W; this._H = H;
-    this.setLines({ L0: 'canvas実寸: ' + W + 'x' + H, L1: 'A測定中…', L2: '', L3: '' });
+    this.setLines({ L0: 'stage: 436x200固定', L1: 'A測定中…', L2: '', L3: '' });
     this._ball = { x: 40, y: 40, vx: 2.6, vy: 1.9, r: 16 };
     this.startPhaseA();
   },
@@ -105,31 +103,35 @@ export default {
   startPhaseB() {
     if (this._timer) { clearInterval(this._timer); this._timer = null; }
     this._phase = 'Bprep';
-    this.setLines({ L2: 'B: フレーム生成中…' });
-    setTimeout(() => this.buildFramesAndRun(), 60);
+    this._imgFrames = [];
+    this.setLines({ L2: 'B: 生成中 0/6' });
+    setTimeout(() => this.genFrame(), 50);
   },
-  buildFramesAndRun() {
+  genFrame() {
+    if (this._phase !== 'Bprep') return;
     const w = this._ctx, W = this._W, H = this._H;
-    const frames = [];
+    const f = this._imgFrames.length;
     try {
-      for (let f = 0; f < 6; f++) {
-        const im = w.createImageData(W, H);
-        const d = im.data;
-        const barX = Math.floor((W - 40) * f / 5);
-        for (let y = 0; y < H; y++) {
-          for (let x = 0; x < W; x++) {
-            const i = (y * W + x) * 4;
-            d[i] = 0; d[i + 1] = (x >= barX && x < barX + 40) ? 220 : 24; d[i + 2] = 0; d[i + 3] = 255;
-          }
+      const im = w.createImageData(W, H);
+      const d = im.data;
+      const barX = Math.floor((W - 40) * f / 5);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          d[i] = 0; d[i + 1] = (x >= barX && x < barX + 40) ? 220 : 24; d[i + 2] = 0; d[i + 3] = 255;
         }
-        frames.push(im);
       }
+      this._imgFrames.push(im);
     } catch (e) {
       this.setLines({ L2: 'B: 生成失敗' });
       this.startLive();
       return;
     }
-    this._imgFrames = frames;
+    if (this._imgFrames.length < 6) {
+      this.setLines({ L2: 'B: 生成中 ' + this._imgFrames.length + '/6' });
+      setTimeout(() => this.genFrame(), 50);
+      return;
+    }
     this._phase = 'B';
     this._frames = 0; this._drawMs = 0; this._maxGap = 0;
     this._t0 = Date.now(); this._lastT = this._t0;

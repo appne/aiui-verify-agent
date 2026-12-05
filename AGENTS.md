@@ -42,3 +42,24 @@ AIUI page render in-page?
   fetching all work; the costs are a hand-rolled PNG decoder
   and shipping a compacted base-map dataset (landuse/labels)
   inside the .aix package. Possible, not cheap.
+
+## Animation findings (vrf-b42, device-verified 2026-12-06)
+
+- Vector redraw animation WORKS at full rate: a setInterval
+  (16 ms) loop redrawing a bouncing ball + box + fillText
+  counter on a 436x200 canvas ran at **59.0 fps** with
+  0.2 ms average draw-call time (max interval 175 ms, one
+  startup hiccup). Flip-book style animation is viable.
+- `getImageData(x, y, w, h)` does NOT clamp to the canvas:
+  it returned an ImageData of exactly the requested
+  2000x2000. Never infer the canvas size from it.
+- ⚠️ A long synchronous JS loop WEDGES THE WHOLE SESSION:
+  b42's phase B generated six 2000x2000 ImageData frames in
+  one blocking loop; the page froze, and daemon BACK,
+  adb-injected BACK and even the PHYSICAL BACK could not
+  exit the agent — only a glasses reboot recovered it.
+  Design rule for all pages: chunk heavy work with
+  setTimeout, one slice per tick; never run multi-second
+  synchronous loops.
+- vrf-b43 re-measures phase B (putImageData cycling of
+  precomputed 436x200 frames) with chunked generation.
