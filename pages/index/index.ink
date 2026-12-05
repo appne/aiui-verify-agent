@@ -5,129 +5,162 @@
 </script>
 
 <script setup>
-// vrf-b41 (2026-12-06): wx canvas, final round for the
-// in-page radar question. Confirmed so far: the wx ctx is
-// a full drawing surface (fillText/transforms/gradients),
-// get/put/createImageData work, a 448x286 pixel loop takes
-// 88 ms, putImageData 1 ms. BUT ctx.canvas's getter THROWS
-// on read, so canvas.createImage and canvas-source
-// drawImage are unreachable through it. Remaining tile
-// decode candidates tested here:
-//   L0 image-related members ON THE CTX itself
-//     (createImage / getContext / toDataURL / loadImage)
-//   L1 drawImage with the other CTX object as source
-//   L2 drawImage with the element id string 'cv2'
-//   L3-L4 wx.request: JMA targetTimes JSON, then a real
-//     nowcast tile PNG as arraybuffer (byte count + PNG
-//     signature) — the fetch leg of a manual PNG decoder
-//   L7 verdict
+// vrf-b42 (2026-12-06): animation fps probe. Question: can an
+// AIUI page run flip-book style animation on the wx canvas?
+//   L0 canvas backing size (clamped getImageData probe)
+//   Phase A (6 s): vector redraw loop - bouncing ball +
+//     box + fillText frame counter, setInterval(16).
+//     Reports achieved fps and avg draw-call time.
+//   Phase B (6 s): putImageData cycling of precomputed
+//     full-canvas ImageData frames (moving bar pattern).
+//     Reports achieved fps.
+//   Phase C: phase A scene keeps running with a live
+//     counter, so two screencaps can cross-check the fps.
 // Tap = run again. BACK is not consumed (exits).
-function typ(f) { try { return f(); } catch (e) { return 'err'; } }
 export default {
   data: {
-    build: 'vrf-b41',
-    head: 'wxCanvas最終確認',
+    build: 'vrf-b42',
+    head: 'アニメfps測定',
     footLine: '',
-    L0: '', L1: '', L2: '', L3: '', L4: '', L5: '', L6: '', L7: '',
-    L0c: 'ln', L1c: 'ln', L2c: 'ln', L3c: 'ln',
-    L4c: 'ln', L5c: 'ln', L6c: 'ln', L7c: 'ln'
+    L0: '', L1: '', L2: '', L3: '',
+    L0c: 'ln', L1c: 'ln', L2c: 'ln', L3c: 'ln'
   },
-  _lines: {},
+  _ctx: null, _W: 0, _H: 0,
+  _timer: null, _liveTimer: null,
+  _frames: 0, _drawMs: 0, _maxGap: 0, _lastT: 0, _t0: 0,
+  _ball: null, _imgFrames: null, _phase: '',
   onLoad() { this.runAll(); },
-  setLine(k, v) {
-    this._lines[k] = v;
-    const patch = { footLine: this.data.build + ' wx canvas final' };
-    for (let i = 0; i < 8; i++) {
-      patch['L' + i] = this._lines['L' + i] || '';
-      patch['L' + i + 'c'] = patch['L' + i] ? 'ln' : 'ln gone';
+  onUnload() { this.stopTimers(); },
+  stopTimers() {
+    if (this._timer) { clearInterval(this._timer); this._timer = null; }
+    if (this._liveTimer) { clearInterval(this._liveTimer); this._liveTimer = null; }
+  },
+  setLines(patch) {
+    patch.footLine = this.data.build + ' anim fps probe';
+    for (let i = 0; i < 4; i++) {
+      const k = 'L' + i;
+      if (patch[k] === undefined) patch[k] = this.data[k] || '';
+      patch[k + 'c'] = patch[k] ? 'ln' : 'ln gone';
     }
     this.setData(patch);
   },
   runAll() {
-    this._lines = {};
-    let w = null, w2 = null;
+    this.stopTimers();
+    let w = null;
     try { w = wx.createCanvasContext('cv'); } catch (e) { }
-    try { w2 = wx.createCanvasContext('cv2'); } catch (e) { }
-    if (!w) { this.setLine('L0', 'wxCtx: 取得失敗'); return; }
-    const T = (o, k) => typ(() => typeof o[k]);
-    this.setLine('L0', 'ctx: cImg:' + T(w, 'createImage') + ' gCtx:' + T(w, 'getContext')
-      + ' tDU:' + T(w, 'toDataURL') + ' lImg:' + T(w, 'loadImage'));
-    try { w.fillStyle = '#40FF5E'; w.fillRect(0, 0, 60, 50); } catch (e) { }
-    if (w2) {
-      try { w2.fillStyle = '#007800'; w2.fillRect(0, 0, 60, 60); } catch (e) { }
+    if (!w) { this.setLines({ L0: 'wxCtx: 取得失敗' }); return; }
+    this._ctx = w;
+    // probe the true backing size with a clamped getImageData
+    let W = 300, H = 150;
+    try {
+      const probe = w.getImageData(0, 0, 2000, 2000);
+      if (probe && probe.width) { W = probe.width; H = probe.height; }
+    } catch (e) { }
+    this._W = W; this._H = H;
+    this.setLines({ L0: 'canvas実寸: ' + W + 'x' + H, L1: 'A測定中…', L2: '', L3: '' });
+    this._ball = { x: 40, y: 40, vx: 2.6, vy: 1.9, r: 16 };
+    this.startPhaseA();
+  },
+  startPhaseA() {
+    this._phase = 'A';
+    this._frames = 0; this._drawMs = 0; this._maxGap = 0;
+    this._t0 = Date.now(); this._lastT = this._t0;
+    this._timer = setInterval(() => this.tickA(), 16);
+    setTimeout(() => {
+      if (this._phase !== 'A') return;
+      const res = this.measure('A');
+      this.setLines({ L1: res });
+      this.startPhaseB();
+    }, 6000);
+  },
+  tickA() {
+    const now = Date.now();
+    const gap = now - this._lastT; this._lastT = now;
+    if (gap > this._maxGap) this._maxGap = gap;
+    const d0 = Date.now();
+    this.drawScene();
+    this._drawMs += Date.now() - d0;
+    this._frames++;
+  },
+  drawScene() {
+    const w = this._ctx, W = this._W, H = this._H, b = this._ball;
+    b.x += b.vx; b.y += b.vy;
+    if (b.x < b.r) { b.x = b.r; b.vx = -b.vx; }
+    if (b.x > W - b.r) { b.x = W - b.r; b.vx = -b.vx; }
+    if (b.y < b.r) { b.y = b.r; b.vy = -b.vy; }
+    if (b.y > H - b.r) { b.y = H - b.r; b.vy = -b.vy; }
+    w.fillStyle = '#000000'; w.fillRect(0, 0, W, H);
+    w.strokeStyle = '#40FF5E'; w.strokeRect(4, 4, W - 8, H - 8);
+    w.fillStyle = '#40FF5E';
+    w.beginPath(); w.arc(b.x, b.y, b.r, 0, 6.3); w.fill();
+    w.font = '20px sans-serif';
+    w.fillText('F' + this._frames, 10, 26);
+  },
+  measure(tag) {
+    const el = (Date.now() - this._t0) / 1000;
+    const fps = (this._frames / el).toFixed(1);
+    const avg = this._frames ? (this._drawMs / this._frames).toFixed(1) : '0';
+    return tag + ': ' + fps + 'fps draw' + avg + 'ms max間隔' + this._maxGap + 'ms';
+  },
+  startPhaseB() {
+    if (this._timer) { clearInterval(this._timer); this._timer = null; }
+    this._phase = 'Bprep';
+    this.setLines({ L2: 'B: フレーム生成中…' });
+    setTimeout(() => this.buildFramesAndRun(), 60);
+  },
+  buildFramesAndRun() {
+    const w = this._ctx, W = this._W, H = this._H;
+    const frames = [];
+    try {
+      for (let f = 0; f < 6; f++) {
+        const im = w.createImageData(W, H);
+        const d = im.data;
+        const barX = Math.floor((W - 40) * f / 5);
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const i = (y * W + x) * 4;
+            d[i] = 0; d[i + 1] = (x >= barX && x < barX + 40) ? 220 : 24; d[i + 2] = 0; d[i + 3] = 255;
+          }
+        }
+        frames.push(im);
+      }
+    } catch (e) {
+      this.setLines({ L2: 'B: 生成失敗' });
+      this.startLive();
+      return;
     }
-    // L1: drawImage(ctx object)
-    try {
-      w.drawImage(w2, 70, 0, 60, 60);
-      this.setLine('L1', 'drawImage src=ctx: ok');
-    } catch (e) { this.setLine('L1', 'drawImage src=ctx: throw'); }
-    // L2: drawImage('cv2' string)
-    try {
-      w.drawImage('cv2', 140, 0, 50, 50);
-      this.setLine('L2', "drawImage src='cv2': ok");
-    } catch (e) { this.setLine('L2', "drawImage src='cv2': throw"); }
-    this.setLine('L3', 'JMA targetTimes: …');
-    this.setLine('L4', 'tile arraybuffer: …');
-    this.setLine('L7', '判定: 取得中…');
-    // L3-L4: fetch chain (async, 9 s timeouts)
-    const lat = 34.9855, lon = 135.7585, z = 10;
-    const n = Math.pow(2, z);
-    const tx = Math.floor((lon + 180) / 360 * n);
-    const latR = lat * Math.PI / 180;
-    const ty = Math.floor((1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2 * n);
-    let step1Done = false;
-    const fail1 = (why) => {
-      if (step1Done) return;
-      step1Done = true;
-      this.setLine('L3', 'JMA targetTimes: NG ' + why);
-      this.setLine('L7', '判定: fetch経路で要再考');
-    };
-    setTimeout(() => fail1('timeout'), 9000);
-    try {
-      wx.request({
-        url: 'https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json',
-        method: 'GET',
-        timeout: 8000,
-        success: (res) => {
-          try {
-            const arr = res && res.data;
-            const e0 = arr && arr[0];
-            if (!e0 || !e0.basetime || !e0.validtime) { fail1('形式不明'); return; }
-            step1Done = true;
-            this.setLine('L3', 'JMA targetTimes: OK ' + e0.validtime);
-            const url = 'https://www.jma.go.jp/bosai/jmatile/data/nowc/' + e0.basetime
-              + '/none/' + e0.validtime + '/surf/hrpns/' + z + '/' + tx + '/' + ty + '.png';
-            let step2Done = false;
-            const fail2 = (why) => {
-              if (step2Done) return;
-              step2Done = true;
-              this.setLine('L4', 'tile arraybuffer: NG ' + why);
-              this.setLine('L7', '判定: 手動デコード経路なし');
-            };
-            setTimeout(() => fail2('timeout'), 9000);
-            wx.request({
-              url: url,
-              method: 'GET',
-              responseType: 'arraybuffer',
-              timeout: 8000,
-              success: (r2) => {
-                try {
-                  const d = r2 && r2.data;
-                  const u8 = d ? new Uint8Array(d) : null;
-                  if (!u8 || !u8.length) { fail2('空'); return; }
-                  step2Done = true;
-                  const sig = (u8[0] === 137 && u8[1] === 80 && u8[2] === 78 && u8[3] === 71) ? 'PNG' : '非PNG';
-                  this.setLine('L4', 'tile: ' + u8.length + 'B ' + sig + ' z10/' + tx + '/' + ty);
-                  this.setLine('L7', '判定: 手動デコード経路あり');
-                } catch (e) { fail2('throw'); }
-              },
-              fail: () => fail2('fail')
-            });
-          } catch (e) { fail1('throw'); }
-        },
-        fail: () => fail1('fail')
-      });
-    } catch (e) { fail1('throw'); }
+    this._imgFrames = frames;
+    this._phase = 'B';
+    this._frames = 0; this._drawMs = 0; this._maxGap = 0;
+    this._t0 = Date.now(); this._lastT = this._t0;
+    this._timer = setInterval(() => this.tickB(), 16);
+    setTimeout(() => {
+      if (this._phase !== 'B') return;
+      const res = this.measure('B');
+      this.setLines({ L2: res });
+      this.startLive();
+    }, 6000);
+  },
+  tickB() {
+    const now = Date.now();
+    const gap = now - this._lastT; this._lastT = now;
+    if (gap > this._maxGap) this._maxGap = gap;
+    const d0 = Date.now();
+    const im = this._imgFrames[this._frames % this._imgFrames.length];
+    try { this._ctx.putImageData(im, 0, 0); } catch (e) { }
+    this._drawMs += Date.now() - d0;
+    this._frames++;
+  },
+  startLive() {
+    if (this._timer) { clearInterval(this._timer); this._timer = null; }
+    this._phase = 'C';
+    this._frames = 0; this._t0 = Date.now(); this._lastT = this._t0;
+    this._timer = setInterval(() => this.tickA(), 16);
+    this._liveTimer = setInterval(() => {
+      const el = (Date.now() - this._t0) / 1000;
+      const fps = el > 0 ? (this._frames / el).toFixed(1) : '0';
+      this.setLines({ L3: '継続中: F' + this._frames + ' / ' + fps + 'fps' });
+    }, 1000);
   },
   onKeyUp(event) {
     const code = event && event.code;
@@ -146,12 +179,7 @@ export default {
     <text class="{{ L1c }}">{{ L1 }}</text>
     <text class="{{ L2c }}">{{ L2 }}</text>
     <text class="{{ L3c }}">{{ L3 }}</text>
-    <text class="{{ L4c }}">{{ L4 }}</text>
-    <text class="{{ L5c }}">{{ L5 }}</text>
-    <text class="{{ L6c }}">{{ L6 }}</text>
-    <text class="{{ L7c }}">{{ L7 }}</text>
-    <canvas id="cv" canvas-id="cv" class="cv"></canvas>
-    <canvas id="cv2" canvas-id="cv2" class="cv2"></canvas>
+    <canvas id="cv" canvas-id="cv" width="436" height="200" class="cv"></canvas>
     <text class="foot">{{ footLine }}</text>
   </view>
 </page>
@@ -180,13 +208,8 @@ export default {
 }
 
 .cv {
-  width: 200px;
-  height: 60px;
-}
-
-.cv2 {
-  width: 60px;
-  height: 60px;
+  width: 436px;
+  height: 200px;
 }
 
 .foot {
