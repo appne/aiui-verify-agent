@@ -5,32 +5,31 @@
 </script>
 
 <script setup>
-// vrf-b39 (2026-12-06): wx canvas, round 2. vrf-b38 proved
-// wx.createCanvasContext('cv') is a REAL drawing surface
-// (73 members; fillStyle property + fillRect drew a green
-// block on the template canvas, no draw() call needed).
-// Open questions for in-page radar rendering:
-//   L0-L2 capability flags: getImageData / putImageData /
-//     fillText / measureText / transforms / stroke / props
-//   L3 the ctx.canvas object: width/height, createImage,
-//     toDataURL
+// vrf-b40 (2026-12-06): wx canvas, round 3. vrf-b39 proved
+// getImageData / putImageData / createImageData / fillText
+// / save / restore / setTransform / measureText / stroke
+// all exist as functions — but runAll DIED at the L3 step
+// while reading the ctx.canvas object (L0-L2 shown, L3+
+// and all drawing missing). Host-object property reads
+// can throw here, so b40 reads canvas only through a safe
+// getter and isolates every step in its own try/catch.
+//   L3 ctx.canvas: typeof + safe width/height +
+//     createImage / toDataURL types
 //   L4 image decode: canvas.createImage() with a data-URL
 //     PNG, drawn at (70,5) 40x40 -> visible block = tiles
 //     could be decoded this way
 //   L5 pixel bench: createImageData(448,286), the g+=40
 //     loop (rain pattern), putImageData timing
-//   L6 drawImage with a canvas source (second template
-//     canvas cv2, darker pattern, drawn into cv at x=130)
+//   L6 drawImage with a canvas source (cv2 -> cv at x=130)
 //   L7 verdict line
-// Visual layout in cv (200x60): block1 fillRect at x0,
-// image at x70, cv2 copy at x130. Tap = run again.
-// BACK is not consumed (exits).
+// Tap = run again. BACK is not consumed (exits).
 function typ(f) { try { return f(); } catch (e) { return 'err'; } }
+function G(o, k) { try { return o[k]; } catch (e) { return 'err'; } }
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 export default {
   data: {
-    build: 'vrf-b39',
-    head: 'wxCanvas第2弾',
+    build: 'vrf-b40',
+    head: 'wxCanvas第3弾',
     footLine: '',
     L0: '', L1: '', L2: '', L3: '', L4: '', L5: '', L6: '', L7: '',
     L0c: 'ln', L1c: 'ln', L2c: 'ln', L3c: 'ln',
@@ -40,7 +39,7 @@ export default {
   onLoad() { this.runAll(); },
   setLine(k, v) {
     this._lines[k] = v;
-    const patch = { footLine: this.data.build + ' wx canvas round 2' };
+    const patch = { footLine: this.data.build + ' wx canvas round 3' };
     for (let i = 0; i < 8; i++) {
       patch['L' + i] = this._lines['L' + i] || '';
       patch['L' + i + 'c'] = patch['L' + i] ? 'ln' : 'ln gone';
@@ -60,16 +59,22 @@ export default {
       + ' setT:' + T(w, 'setTransform') + ' mT:' + T(w, 'measureText'));
     this.setLine('L2', 'stroke:' + T(w, 'stroke') + ' sRect:' + T(w, 'strokeRect')
       + ' font:' + T(w, 'font') + ' gA:' + T(w, 'globalAlpha'));
-    const cvs = w.canvas;
-    this.setLine('L3', 'canvas: ' + (cvs ? ('w' + cvs.width + ' h' + cvs.height) : 'none')
-      + ' cImg:' + (cvs ? T(cvs, 'createImage') : '-')
-      + ' tDU:' + (cvs ? T(cvs, 'toDataURL') : '-'));
-    // base block (same as b38)
+    // L3: canvas object, safe reads only
+    let cvs = null;
+    try {
+      cvs = G(w, 'canvas');
+      const cw = cvs ? G(cvs, 'width') : '-';
+      const ch = cvs ? G(cvs, 'height') : '-';
+      this.setLine('L3', 'cvs:' + typ(() => typeof w.canvas) + ' w' + cw + ' h' + ch
+        + ' cImg:' + (cvs ? T(cvs, 'createImage') : '-')
+        + ' tDU:' + (cvs ? T(cvs, 'toDataURL') : '-'));
+    } catch (e) { this.setLine('L3', 'cvs読取: throw'); }
+    // base block
     try { w.fillStyle = '#40FF5E'; w.fillRect(0, 0, 60, 50); } catch (e) { }
     // L4: image decode via canvas.createImage (async)
-    let imgHead = 'cImg:' + (cvs ? T(cvs, 'createImage') : '-');
+    const imgHead = 'cImg:' + (cvs ? T(cvs, 'createImage') : '-');
     this.setLine('L4', imgHead + ' load:…');
-    if (cvs && typeof cvs.createImage === 'function') {
+    if (cvs && typ(() => typeof cvs.createImage) === 'function') {
       try {
         const im = cvs.createImage();
         let settled = false;
@@ -114,8 +119,8 @@ export default {
       w2.fillStyle = '#007800';
       w2.fillRect(0, 0, 60, 60);
       let how = '';
-      try { w.drawImage(w2.canvas, 130, 0, 60, 60); how = 'sig4'; }
-      catch (e) { w.drawImage(w2.canvas, 130, 0); how = 'sig2'; }
+      try { w.drawImage(G(w2, 'canvas'), 130, 0, 60, 60); how = 'sig4'; }
+      catch (e) { w.drawImage(G(w2, 'canvas'), 130, 0); how = 'sig2'; }
       this.setLine('L6', 'drawImage cvs: ok(' + how + ')');
     } catch (e) { this.setLine('L6', 'drawImage cvs: throw'); }
     const okPx = (typeof w.getImageData === 'function') && (typeof w.putImageData === 'function');
