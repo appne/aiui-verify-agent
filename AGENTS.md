@@ -61,5 +61,15 @@ AIUI page render in-page?
   Design rule for all pages: chunk heavy work with
   setTimeout, one slice per tick; never run multi-second
   synchronous loops.
-- vrf-b43 re-measures phase B (putImageData cycling of
-  precomputed 436x200 frames) with chunked generation.
+- vrf-b43 (device-verified 2026-12-06): phase B completed
+  with the fixed stage — putImageData cycling of six
+  precomputed 436x200 frames ran at **59.5 fps** (blit
+  0.5 ms/frame, max interval 66 ms); phase A re-confirmed
+  at 58.0 fps. The live phase then sustained ~60.8 fps
+  average for 8,160 frames (~134 s) with the ball moving
+  correctly between screencaps. Verdict: BOTH animation
+  styles (per-frame vector redraw and precomputed-frame
+  cycling) run at the 60 Hz timer cap on a 436x200 stage;
+  flip-book animation is fully viable. Occasional single
+  interval spikes (~190 ms, startup/GC) are the only
+  hitches seen.
