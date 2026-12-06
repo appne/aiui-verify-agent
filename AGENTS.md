@@ -73,3 +73,15 @@ AIUI page render in-page?
   flip-book animation is fully viable. Occasional single
   interval spikes (~190 ms, startup/GC) are the only
   hitches seen.
+- vrf-b44 (device-verified 2026-12-06): a <canvas> inside
+  a <scroll-view> SCROLLS WITH the content — it is not a
+  fixed native overlay. Probe: 338 px scroll-view with 6
+  lines + status + 448x286 canvas + 2 lines below; a timer
+  stepped scroll-top 0 -> 120 -> 240 -> 22 (240 clamps to
+  the content end ~138) and repainted via putImageData at
+  each step. Caps show the canvas at the top of the view
+  with the below-lines visible at the clamped end, and
+  lower down with lines above it at svTop 22; repaints
+  landed correctly at scrolled positions. This unblocks
+  the odekake port of rdr-b15 (its radar block lives
+  inside the page's scroll-view).
