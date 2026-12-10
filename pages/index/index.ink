@@ -5,141 +5,80 @@
 </script>
 
 <script setup>
-// vrf-b45: fixed clock overlay probe for odekake. Open
-// questions: (1) does position:absolute work in ink pages
-// (an element pinned to the page's top-right corner,
-// overlaying the flow content)? (2) does position:fixed
-// work? (3) does an absolutely positioned sibling paint
-// ABOVE a scroll-view's content? (4) how tall is the page
-// viewport (100vh) in px — the ruler rows are 20 px each
-// in flow after a 20 px title and a 150 px scroll-view,
-// so the last visible ruler row gives the visible height:
-// Rk ends at 170 + 20k px.
-// The ABS text carries a tick counter (updates every
-// 5 s) to prove the overlay is a live element.
+// vrf-b46: can an ink page load a sibling JS file? The
+// page tries require() in four path forms against
+// pages/index/lib.js, each in try/catch, and reports:
+// typeof require, each attempt's outcome (the lib's
+// marker + add(3,4) when it returns the exports), and
+// whether the lib's global traces appeared (proof the
+// file executed even if the exports did not come back).
+// Static import is deliberately NOT tested here - it
+// cannot be try/caught, so a failure would sink the
+// whole page and waste the require results.
 export default {
   data: {
-    build: 'vrf-b45',
-    absText: 'ABS 0'
+    build: 'vrf-b46',
+    l1: '...',
+    l2: '...',
+    l3: '...',
+    l4: '...',
+    l5: '...',
+    l6: '...'
   },
-  _n: 0,
   onLoad() {
-    setInterval(() => {
-      this._n++;
-      this.setData({ absText: 'ABS ' + this._n });
-    }, 5000);
+    const out = {};
+    const fmt = (m) => {
+      if (m && typeof m === 'object' && m.marker) {
+        let s = 'OK ' + m.marker;
+        try { s += ' add=' + m.add(3, 4); } catch (e) {}
+        return s;
+      }
+      return 'RET ' + typeof m;
+    };
+    const attempt = (label, fn) => {
+      try { return label + ': ' + fmt(fn()); }
+      catch (e) { return label + ': ERR ' + String((e && e.message) || e).slice(0, 34); }
+    };
+    out.l1 = 'typeof require: ' + typeof require;
+    out.l2 = attempt('./lib.js', () => require('./lib.js'));
+    out.l3 = attempt('./lib', () => require('./lib'));
+    out.l4 = attempt('/pages/index/lib.js', () => require('/pages/index/lib.js'));
+    out.l5 = attempt('pages/index/lib.js', () => require('pages/index/lib.js'));
+    let g = 'global: ' + (typeof globalThis.__lib46 !== 'undefined' ? globalThis.__lib46 : 'none');
+    try { g += ' gadd=' + globalThis.__lib46add(3, 4); } catch (e) { g += ' gadd ERR'; }
+    out.l6 = g;
+    this.setData(out);
   }
 }
 </script>
 
 <page>
   <view class="container">
-    <text class="title">vrf-b45 position probe</text>
-    <scroll-view class="sv" scroll-y="true">
-      <text class="srow">S01</text>
-      <text class="srow">S02</text>
-      <text class="srow">S03</text>
-      <text class="srow">S04</text>
-      <text class="srow">S05</text>
-      <text class="srow">S06</text>
-      <text class="srow">S07</text>
-      <text class="srow">S08</text>
-      <text class="srow">S09</text>
-      <text class="srow">S10</text>
-      <text class="srow">S11</text>
-      <text class="srow">S12</text>
-      <text class="srow">S13</text>
-      <text class="srow">S14</text>
-      <text class="srow">S15</text>
-    </scroll-view>
-    <text class="rrow">R01</text>
-    <text class="rrow">R02</text>
-    <text class="rrow">R03</text>
-    <text class="rrow">R04</text>
-    <text class="rrow">R05</text>
-    <text class="rrow">R06</text>
-    <text class="rrow">R07</text>
-    <text class="rrow">R08</text>
-    <text class="rrow">R09</text>
-    <text class="rrow">R10</text>
-    <text class="rrow">R11</text>
-    <text class="rrow">R12</text>
-    <text class="rrow">R13</text>
-    <text class="rrow">R14</text>
-    <text class="rrow">R15</text>
-    <text class="rrow">R16</text>
-    <text class="rrow">R17</text>
-    <text class="rrow">R18</text>
-    <text class="rrow">R19</text>
-    <text class="rrow">R20</text>
-    <text class="rrow">R21</text>
-    <text class="rrow">R22</text>
-    <text class="rrow">R23</text>
-    <text class="rrow">R24</text>
-    <text class="rrow">R25</text>
-    <text class="absTR">{{ absText }}</text>
-    <text class="fixTR">FIX</text>
-    <text class="absSV">OVL</text>
+    <text class="title">vrf-b46 require probe</text>
+    <text class="row">{{ l1 }}</text>
+    <text class="row">{{ l2 }}</text>
+    <text class="row">{{ l3 }}</text>
+    <text class="row">{{ l4 }}</text>
+    <text class="row">{{ l5 }}</text>
+    <text class="row">{{ l6 }}</text>
   </view>
 </page>
 
 <style>
 .container {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  height: 100vh;
-  padding: 0px;
+  background: #000000;
+  padding: 12px;
 }
 
 .title {
   color: #40FF5E;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 17px;
+  line-height: 24px;
 }
 
-.sv {
-  width: 448px;
-  height: 150px;
-}
-
-.srow {
-  color: #40FF5E99;
-  font-size: 15px;
-  line-height: 20px;
-}
-
-.rrow {
+.row {
   color: #40FF5E;
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.absTR {
-  position: absolute;
-  top: 0px;
-  right: 0px;
-  color: #40FF5E;
-  font-size: 15px;
-  line-height: 20px;
-}
-
-.fixTR {
-  position: fixed;
-  top: 26px;
-  right: 0px;
-  color: #40FF5E;
-  font-size: 15px;
-  line-height: 20px;
-}
-
-.absSV {
-  position: absolute;
-  top: 20px;
-  right: 0px;
-  color: #40FF5E;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 14px;
+  line-height: 21px;
 }
 </style>
