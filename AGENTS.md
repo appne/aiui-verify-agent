@@ -85,3 +85,23 @@ AIUI page render in-page?
   landed correctly at scrolled positions. This unblocks
   the odekake port of rdr-b15 (its radar block lives
   inside the page's scroll-view).
+- vrf-b46 (built + packaged 2026-12-10; device verdict
+  pending): require() probe - can an ink page load a
+  sibling JS file? pages/index/lib.js sets a global flag
+  + global add() and (guarded) CommonJS module.exports
+  {marker 'LIB-OK-46', add}. The page tries require() in
+  four path forms ('./lib.js', './lib',
+  '/pages/index/lib.js', 'pages/index/lib.js'), each in
+  try/catch, and displays typeof require, each outcome,
+  and the global traces - one screenshot settles it.
+  Static import is deliberately untested (it cannot be
+  try/caught; a failure would sink the whole page).
+  Packaging facts learned from the .aix diff: extra .js
+  files ARE kept in the package (pages/index/lib.js is
+  in 52ed472b6a0740eaaf18b689c4cc0aa0-1796896002256.aix,
+  Studio 1.2.1, 5.10 KB) and the ink ships
+  byte-identical - BUT the .js is MINIFIED by the
+  packaging pipeline (comments stripped, whitespace
+  compressed; semantics verified intact for this lib).
+  So a future split-source design must tolerate its lib
+  files being minified, never byte-compared.
