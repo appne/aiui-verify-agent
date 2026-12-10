@@ -105,3 +105,15 @@ AIUI page render in-page?
   compressed; semantics verified intact for this lib).
   So a future split-source design must tolerate its lib
   files being minified, never byte-compared.
+  DEVICE VERDICT (2026-12-10, user's screenshot of the
+  glasses running vrf-b46): NEGATIVE on every line -
+  "typeof require: undefined"; all four path forms
+  failed with "require is not defined"; "global: none"
+  (the packaged lib.js is never executed by the page
+  runtime). Ink pages have NO require(): source
+  splitting via sibling modules is impossible, and
+  build-time assembly (odekake's merge.py) remains the
+  only composition route. Static import at the top of
+  the setup script is the one untested variant; the
+  runtime shows no module system at all, so it stays
+  untested unless the user asks.
