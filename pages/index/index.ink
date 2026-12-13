@@ -5,13 +5,13 @@
 </script>
 
 <script setup>
-// vrf-b48: camera capture probe.
+// vrf-b49: camera capture probe.
 // Q: can an AIUI page actually take a photo?
 // wx.media had createCameraContext + getRecorderManager
 // (2026-10-31 census). Tap = try takePhoto routes.
 export default {
   data: {
-    build: 'vrf-b48',
+    build: 'vrf-b49',
     l1: '...', l2: '...', l3: '...', l4: '...',
     l5: 'tap = takePhoto', l6: '', l7: '', l8: ''
   },
@@ -23,7 +23,10 @@ export default {
       if (m && m.createCameraContext) {
         try {
           this._ctx = m.createCameraContext();
-          out.l2 = 'ctx: ' + (this._ctx ? Object.keys(this._ctx).join(',').slice(0, 60) : 'null');
+          let names = [];
+          let o = this._ctx;
+          for (let d = 0; d < 3 && o; d++) { names = names.concat(Object.getOwnPropertyNames(o)); o = Object.getPrototypeOf(o); }
+          out.l2 = 'ctx: ' + names.join(',').slice(0, 90);
           out.l3 = 'ctx.takePhoto: ' + typeof (this._ctx && this._ctx.takePhoto);
         } catch (e) { out.l2 = 'ctx ERR ' + String((e && e.message) || e).slice(0, 40); }
       }
@@ -41,6 +44,8 @@ export default {
       if (this._ctx && this._ctx.takePhoto) {
         this._ctx.takePhoto({ quality: 'normal', success: done('ctx.takePhoto'), fail: fail('ctx.takePhoto') });
         set('l7', 'called ctx.takePhoto');
+        setTimeout(() => set('l8', '3s: no callback yet?'), 3000);
+        setTimeout(() => set('l8', '10s: still none'), 10000);
         return;
       }
     } catch (e) { set('l6', 'throw ' + String((e && e.message) || e).slice(0, 50)); return; }
