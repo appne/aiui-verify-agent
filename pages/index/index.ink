@@ -5,80 +5,89 @@
 </script>
 
 <script setup>
-// vrf-b46: can an ink page load a sibling JS file? The
-// page tries require() in four path forms against
-// pages/index/lib.js, each in try/catch, and reports:
-// typeof require, each attempt's outcome (the lib's
-// marker + add(3,4) when it returns the exports), and
-// whether the lib's global traces appeared (proof the
-// file executed even if the exports did not come back).
-// Static import is deliberately NOT tested here - it
-// cannot be try/caught, so a failure would sink the
-// whole page and waste the require results.
+// vrf-b48: camera capture probe.
+// Q: can an AIUI page actually take a photo?
+// wx.media had createCameraContext + getRecorderManager
+// (2026-10-31 census). Tap = try takePhoto routes.
 export default {
   data: {
-    build: 'vrf-b46',
-    l1: '...',
-    l2: '...',
-    l3: '...',
-    l4: '...',
-    l5: '...',
-    l6: '...'
+    build: 'vrf-b48',
+    l1: '...', l2: '...', l3: '...', l4: '...',
+    l5: 'tap = takePhoto', l6: '', l7: '', l8: ''
   },
   onLoad() {
     const out = {};
-    const fmt = (m) => {
-      if (m && typeof m === 'object' && m.marker) {
-        let s = 'OK ' + m.marker;
-        try { s += ' add=' + m.add(3, 4); } catch (e) {}
-        return s;
+    try {
+      const m = (typeof wx !== 'undefined' && wx.media) || null;
+      out.l1 = 'wx.media: ' + (m ? Object.keys(m).join(',') : 'none');
+      if (m && m.createCameraContext) {
+        try {
+          this._ctx = m.createCameraContext();
+          out.l2 = 'ctx: ' + (this._ctx ? Object.keys(this._ctx).join(',').slice(0, 60) : 'null');
+          out.l3 = 'ctx.takePhoto: ' + typeof (this._ctx && this._ctx.takePhoto);
+        } catch (e) { out.l2 = 'ctx ERR ' + String((e && e.message) || e).slice(0, 40); }
       }
-      return 'RET ' + typeof m;
-    };
-    const attempt = (label, fn) => {
-      try { return label + ': ' + fmt(fn()); }
-      catch (e) { return label + ': ERR ' + String((e && e.message) || e).slice(0, 34); }
-    };
-    out.l1 = 'typeof require: ' + typeof require;
-    out.l2 = attempt('./lib.js', () => require('./lib.js'));
-    out.l3 = attempt('./lib', () => require('./lib'));
-    out.l4 = attempt('/pages/index/lib.js', () => require('/pages/index/lib.js'));
-    out.l5 = attempt('pages/index/lib.js', () => require('pages/index/lib.js'));
-    let g = 'global: ' + (typeof globalThis.__lib46 !== 'undefined' ? globalThis.__lib46 : 'none');
-    try { g += ' gadd=' + globalThis.__lib46add(3, 4); } catch (e) { g += ' gadd ERR'; }
-    out.l6 = g;
+      out.l4 = 'getUserMedia: ' + typeof (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+        + ' chooseImage: ' + typeof (typeof wx !== 'undefined' && wx.chooseImage);
+    } catch (e) { out.l1 = 'ERR ' + String((e && e.message) || e).slice(0, 40); }
     this.setData(out);
+  },
+  shoot() {
+    const set = (k, v) => { const o = {}; o[k] = v; this.setData(o); };
+    set('l5', 'shooting...');
+    const done = (tag) => (res) => set('l6', tag + ' OK ' + JSON.stringify(res || {}).slice(0, 70));
+    const fail = (tag) => (err) => set('l6', tag + ' NG ' + JSON.stringify(err || {}).slice(0, 70));
+    try {
+      if (this._ctx && this._ctx.takePhoto) {
+        this._ctx.takePhoto({ quality: 'normal', success: done('ctx.takePhoto'), fail: fail('ctx.takePhoto') });
+        set('l7', 'called ctx.takePhoto');
+        return;
+      }
+    } catch (e) { set('l6', 'throw ' + String((e && e.message) || e).slice(0, 50)); return; }
+    set('l6', 'no takePhoto route');
+  },
+  onKeyUp(event) {
+    const code = event && event.code;
+    if (code === 'Enter' || code === 'Shortcut') {
+      if (event.preventDefault) event.preventDefault();
+      this.shoot();
+    }
   }
-}
+};
 </script>
 
 <page>
   <view class="container">
-    <text class="title">vrf-b46 require probe</text>
-    <text class="row">{{ l1 }}</text>
-    <text class="row">{{ l2 }}</text>
-    <text class="row">{{ l3 }}</text>
-    <text class="row">{{ l4 }}</text>
-    <text class="row">{{ l5 }}</text>
-    <text class="row">{{ l6 }}</text>
+    <text class="head">kensho {{ build }}</text>
+    <text class="line">{{ l1 }}</text>
+    <text class="line">{{ l2 }}</text>
+    <text class="line">{{ l3 }}</text>
+    <text class="line">{{ l4 }}</text>
+    <text class="line">{{ l5 }}</text>
+    <text class="line">{{ l6 }}</text>
+    <text class="line">{{ l7 }}</text>
+    <text class="line">{{ l8 }}</text>
   </view>
 </page>
 
 <style>
 .container {
-  background: #000000;
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 6px;
 }
-
-.title {
+.head {
   color: #40FF5E;
-  font-size: 17px;
+  font-size: 20px;
   line-height: 24px;
+  width: 436px;
 }
-
-.row {
+.line {
   color: #40FF5E;
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 20px;
+  width: 436px;
 }
 </style>
