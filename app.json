@@ -4,5 +4,8 @@
   ],
   "window": {
     "navigationBarTitleText": "aiui-verify-agent"
-  }
+  },
+  "permissions": [
+    "CAMERA"
+  ]
 }

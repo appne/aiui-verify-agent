@@ -5,13 +5,13 @@
 </script>
 
 <script setup>
-// vrf-b49: camera capture probe.
+// vrf-b50: camera capture probe.
 // Q: can an AIUI page actually take a photo?
 // wx.media had createCameraContext + getRecorderManager
 // (2026-10-31 census). Tap = try takePhoto routes.
 export default {
   data: {
-    build: 'vrf-b49',
+    build: 'vrf-b50',
     l1: '...', l2: '...', l3: '...', l4: '...',
     l5: 'tap = takePhoto', l6: '', l7: '', l8: ''
   },
@@ -35,21 +35,22 @@ export default {
     } catch (e) { out.l1 = 'ERR ' + String((e && e.message) || e).slice(0, 40); }
     this.setData(out);
   },
-  shoot() {
+  async shoot() {
     const set = (k, v) => { const o = {}; o[k] = v; this.setData(o); };
-    set('l5', 'shooting...');
-    const done = (tag) => (res) => set('l6', tag + ' OK ' + JSON.stringify(res || {}).slice(0, 70));
-    const fail = (tag) => (err) => set('l6', tag + ' NG ' + JSON.stringify(err || {}).slice(0, 70));
+    set('l5', 'shooting (promise)...');
     try {
-      if (this._ctx && this._ctx.takePhoto) {
-        this._ctx.takePhoto({ quality: 'normal', success: done('ctx.takePhoto'), fail: fail('ctx.takePhoto') });
-        set('l7', 'called ctx.takePhoto');
-        setTimeout(() => set('l8', '3s: no callback yet?'), 3000);
-        setTimeout(() => set('l8', '10s: still none'), 10000);
-        return;
-      }
-    } catch (e) { set('l6', 'throw ' + String((e && e.message) || e).slice(0, 50)); return; }
-    set('l6', 'no takePhoto route');
+      const photo = await this._ctx.takePhoto({
+        quality: 'high', mode: 'default', enableSystemPreview: true
+      });
+      const n = photo && photo.data ? photo.data.byteLength : -1;
+      set('l6', 'OK bytes=' + n + ' mime=' + (photo && photo.mimeType));
+      try {
+        const b64 = wx.arrayBufferToBase64(photo.data);
+        set('l7', 'base64 len=' + b64.length + ' head=' + b64.slice(0, 16));
+      } catch (e) { set('l7', 'b64 ERR ' + String((e && e.message) || e).slice(0, 40)); }
+    } catch (e) {
+      set('l6', 'NG ' + String((e && e.message) || e).slice(0, 60));
+    }
   },
   onKeyUp(event) {
     const code = event && event.code;
